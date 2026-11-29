@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.1](https://github.com/tokentopapp/tokentop/compare/v0.9.0...v0.9.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **currency:** treat repeated separators as thousands grouping ([#138](https://github.com/tokentopapp/tokentop/issues/138)) ([0b1493a](https://github.com/tokentopapp/tokentop/commit/0b1493a90f4086ce71a866c6b4240db2bef3af18))
+* **plugins:** accept unversioned scoped npm plugin names ([#139](https://github.com/tokentopapp/tokentop/issues/139)) ([3a31a13](https://github.com/tokentopapp/tokentop/commit/3a31a13c492ffa2a8936e966e8e381fd91e5b64d)), closes [#137](https://github.com/tokentopapp/tokentop/issues/137)
+* **pricing:** prefer the most specific fallback pricing key ([#136](https://github.com/tokentopapp/tokentop/issues/136)) ([5397148](https://github.com/tokentopapp/tokentop/commit/53971483d5fc05f1cc55ab12ab4b2dcf58ff4487))
+
 ## [0.9.0](https://github.com/tokentopapp/tokentop/compare/v0.8.1...v0.9.0) (2026-11-16)
 
 
