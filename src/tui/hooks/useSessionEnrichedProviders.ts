@@ -1,6 +1,7 @@
 import type { ProviderUsageData } from "@tokentop/plugin-sdk";
 import { useMemo } from "react";
-import type { AgentSessionAggregate } from "@/agents/types.ts";
+import { streamTokenTotals } from "@/agents/aggregator.ts";
+import { type AgentSessionAggregate, totalTokenCount } from "@/agents/types.ts";
 import type { ProviderState } from "../contexts/PluginContext.tsx";
 
 interface ProviderSessionTotals {
@@ -12,7 +13,7 @@ interface ProviderSessionTotals {
   costMonth: number;
 }
 
-function aggregateSessionsByProvider(
+export function aggregateSessionsByProvider(
   sessions: AgentSessionAggregate[],
 ): Map<string, ProviderSessionTotals> {
   const totals = new Map<string, ProviderSessionTotals>();
@@ -25,32 +26,24 @@ function aggregateSessionsByProvider(
         entry = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costToday: 0, costMonth: 0 };
         totals.set(pid, entry);
       }
-      entry.input += stream.tokens.input;
-      entry.output += stream.tokens.output;
-      entry.cacheRead += stream.tokens.cacheRead ?? 0;
-      entry.cacheWrite += stream.tokens.cacheWrite ?? 0;
+      const tokens = streamTokenTotals(stream);
+      entry.input += tokens.input;
+      entry.output += tokens.output;
+      entry.cacheRead += tokens.cacheRead ?? 0;
+      entry.cacheWrite += tokens.cacheWrite ?? 0;
     }
 
     // Cost is session-level — attribute to providers proportionally by token share
     if (session.streams.length > 0) {
       const totalSessionTokens = session.streams.reduce(
-        (s, st) =>
-          s +
-          st.tokens.input +
-          st.tokens.output +
-          (st.tokens.cacheRead ?? 0) +
-          (st.tokens.cacheWrite ?? 0),
+        (s, st) => s + totalTokenCount(streamTokenTotals(st)),
         0,
       );
 
       for (const stream of session.streams) {
         const pid = stream.providerId;
         const entry = totals.get(pid)!;
-        const streamTokens =
-          stream.tokens.input +
-          stream.tokens.output +
-          (stream.tokens.cacheRead ?? 0) +
-          (stream.tokens.cacheWrite ?? 0);
+        const streamTokens = totalTokenCount(streamTokenTotals(stream));
         const ratio = totalSessionTokens > 0 ? streamTokens / totalSessionTokens : 0;
         entry.costToday += session.costInDay * ratio;
         entry.costMonth += session.costInMonth * ratio;

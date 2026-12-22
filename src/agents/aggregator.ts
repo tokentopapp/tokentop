@@ -44,6 +44,13 @@ function sumTokens(a: TokenCounts, b: TokenCounts): TokenCounts {
   return result;
 }
 
+/** Token counts of a stream across the base and long-context buckets. */
+export function streamTokenTotals(stream: AgentSessionStream): TokenCounts {
+  return stream.longContextTokens
+    ? sumTokens(stream.tokens, stream.longContextTokens)
+    : stream.tokens;
+}
+
 function computeWindowBoundaries(now: number) {
   const nowDate = new Date(now);
   const startOfDay = new Date(

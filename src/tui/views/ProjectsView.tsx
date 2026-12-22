@@ -3,6 +3,7 @@ import { RGBA } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { streamTokenTotals } from "../../agents/aggregator.ts";
 import type { AgentSessionAggregate } from "../../agents/types.ts";
 import { SortOverlay } from "../components/SortOverlay.tsx";
 import { useAgentSessions } from "../contexts/AgentSessionContext.tsx";
@@ -222,17 +223,18 @@ function aggregateProjects(
       for (const stream of session.streams) {
         const key = `${stream.providerId}::${stream.modelId}`;
         const ms = modelMap.get(key);
+        const tokens = streamTokenTotals(stream);
         if (ms) {
           ms.cost += stream.costUsd ?? 0;
           ms.requests += stream.requestCount;
-          ms.tokens += stream.tokens.input + stream.tokens.output;
+          ms.tokens += tokens.input + tokens.output;
         } else {
           modelMap.set(key, {
             modelId: stream.modelId,
             providerId: stream.providerId,
             cost: stream.costUsd ?? 0,
             requests: stream.requestCount,
-            tokens: stream.tokens.input + stream.tokens.output,
+            tokens: tokens.input + tokens.output,
           });
         }
       }
