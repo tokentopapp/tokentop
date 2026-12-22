@@ -9,7 +9,7 @@
 
 import { getDatabase, isDatabaseInitialized } from "./db.ts";
 
-/** Keep detailed snapshots for 7 days */
+/** Keep detailed snapshots for 7 days (the latest one of each session is always kept) */
 const SNAPSHOT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Keep provider snapshots for 7 days */
@@ -50,12 +50,17 @@ export function pruneOldData(nowMs: number = Date.now()): PruneResult {
 
   // Prune agent_session_snapshots in batches.
   // CASCADE delete handles agent_session_stream_snapshots automatically.
+  // The latest snapshot of each session is kept: seedPreviousTotals() needs it as the
+  // baseline for usage deltas, otherwise the session is counted again from zero.
   {
     const stmt = db.prepare(`
       DELETE FROM agent_session_snapshots
       WHERE id IN (
         SELECT id FROM agent_session_snapshots
         WHERE timestamp < ?
+          AND id NOT IN (
+            SELECT MAX(id) FROM agent_session_snapshots GROUP BY agent_session_id
+          )
         LIMIT ?
       )
     `);

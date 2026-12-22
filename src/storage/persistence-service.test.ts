@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
+import type { LatestStreamTotals } from "./repos/agentSessions.ts";
 import type {
   AgentSessionSnapshotInsert,
   AgentSessionStreamSnapshotRow,
@@ -8,6 +9,9 @@ import type {
 
 mock.module("./db.ts", () => ({
   isDatabaseInitialized: () => true,
+  getDatabase: () => {
+    throw new Error("not available in this test");
+  },
 }));
 
 let upsertCalls: AgentSessionUpsert[] = [];
@@ -26,10 +30,11 @@ let seededSnapshots: Array<{
   totalInputTokens: number;
   totalOutputTokens: number;
 }> = [];
+let seededStreamTotals: LatestStreamTotals[] = [];
 
 mock.module("./repos/agentSessions.ts", () => ({
   getLatestSnapshotsForAllSessions: () => seededSnapshots,
-  getLatestStreamTotalsForAllSessions: () => [],
+  getLatestStreamTotalsForAllSessions: () => seededStreamTotals,
   upsertAgentSession: (session: AgentSessionUpsert) => {
     upsertCalls.push(session);
     return upsertCalls.length;
@@ -55,6 +60,7 @@ beforeEach(() => {
   snapshotCalls = [];
   usageEventCalls = [];
   seededSnapshots = [];
+  seededStreamTotals = [];
   (globalThis as { __tokentopPersistence?: unknown }).__tokentopPersistence = undefined;
 });
 
@@ -197,5 +203,71 @@ describe("seedPreviousTotals", () => {
     expect(persistedCount).toBe(0);
     expect(upsertCalls).toHaveLength(0);
     expect(snapshotCalls).toHaveLength(0);
+  });
+});
+
+describe("sessions idle for more than a day", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const stream = {
+    provider: "anthropic",
+    model: "claude-sonnet-4",
+    inputTokens: 1000,
+    outputTokens: 500,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costUsd: 1.5,
+    requestCount: 10,
+  };
+
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  function seedTwoDaysAgo() {
+    seededSnapshots = [
+      {
+        agentId: "claude-code",
+        sessionId: "s1",
+        timestamp: Date.now() - 2 * DAY_MS,
+        totalCostUsd: 1.5,
+        requestCount: 10,
+        totalInputTokens: 1000,
+        totalOutputTokens: 500,
+      },
+    ];
+    seededStreamTotals = [{ agentId: "claude-code", sessionId: "s1", ...stream }];
+    seedPreviousTotals();
+  }
+
+  test("are not counted again after a restart", () => {
+    seedTwoDaysAgo();
+
+    expect(persistSessions([{ ...makePersistData({}), streams: [stream] }])).toBe(0);
+    expect(usageEventCalls).toHaveLength(0);
+  });
+
+  test("only add the new usage when they are resumed", () => {
+    seedTwoDaysAgo();
+
+    persistSessions([
+      {
+        ...makePersistData({ totalCostUsd: 2, requestCount: 12, totalInputTokens: 1200 }),
+        streams: [{ ...stream, inputTokens: 1200, costUsd: 2, requestCount: 12 }],
+      },
+    ]);
+
+    expect(usageEventCalls).toHaveLength(1);
+    expect(usageEventCalls[0]).toMatchObject([
+      { inputTokens: 200, outputTokens: 0, costUsd: 0.5, requestCount: 2 },
+    ]);
+  });
+
+  test("are not counted again while the app keeps running", () => {
+    persistSessions([{ ...makePersistData({}), streams: [stream] }]);
+    expect(usageEventCalls).toHaveLength(1);
+
+    setSystemTime(new Date(Date.now() + 2 * DAY_MS));
+    expect(persistSessions([{ ...makePersistData({}), streams: [stream] }])).toBe(0);
+    expect(usageEventCalls).toHaveLength(1);
   });
 });
