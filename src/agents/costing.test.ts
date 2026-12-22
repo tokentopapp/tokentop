@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ModelPricing } from "@tokentop/plugin-sdk";
 import { estimateCost } from "@/pricing/estimator.ts";
+import { aggregateSessionUsage } from "./aggregator.ts";
 import type { AgentSessionAggregate, AgentSessionStream } from "./types.ts";
 
 const getPricing = mock<(providerId: string, modelId: string) => Promise<ModelPricing | null>>(
@@ -458,6 +459,51 @@ describe("priceSession()", () => {
     expect(priced.costInDay).toBe(2);
     expect(priced.costInWeek).toBe(2.5);
     expect(priced.costInMonth).toBe(8);
+  });
+
+  test("splits window costs of aggregated sessions that mix base and long-context requests", async () => {
+    getPricing.mockResolvedValue({
+      input: 3,
+      output: 0,
+      longContextInput: 6,
+      longContextOutput: 0,
+      source: "models.dev",
+    });
+    const now = new Date(2026, 5, 17, 15).getTime();
+    const yesterday = new Date(2026, 5, 16, 15).getTime();
+    const priceRows = async (rows: Array<{ timestamp: number; input: number }>) => {
+      const [session] = await priceSessions(
+        aggregateSessionUsage({
+          agentId: "claude-code",
+          agentName: "Claude Code",
+          now,
+          rows: rows.map(({ timestamp, input }) => ({
+            sessionId: "s1",
+            providerId: "anthropic",
+            modelId: "claude-sonnet-4",
+            timestamp,
+            tokens: { input, output: 0 },
+          })),
+        }),
+      );
+      return session;
+    };
+
+    const longToday = await priceRows([
+      { timestamp: yesterday, input: 100_000 },
+      { timestamp: now, input: 300_000 },
+    ]);
+    expect(longToday?.totalCostUsd).toBeCloseTo(2.1, 6);
+    expect(longToday?.costInDay).toBeCloseTo(1.8, 6);
+    expect(longToday?.costInWeek).toBeCloseTo(2.1, 6);
+
+    const longYesterday = await priceRows([
+      { timestamp: yesterday, input: 300_000 },
+      { timestamp: now, input: 100_000 },
+    ]);
+    expect(longYesterday?.totalCostUsd).toBeCloseTo(2.1, 6);
+    expect(longYesterday?.costInDay).toBeCloseTo(0.3, 6);
+    expect(longYesterday?.costInWeek).toBeCloseTo(2.1, 6);
   });
 
   test("prices multi-stream sessions with mixed tiered and non-tiered long-context streams", async () => {

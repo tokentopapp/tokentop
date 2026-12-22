@@ -391,10 +391,10 @@ describe("aggregateSessionUsage", () => {
     expect(stream.longContextRequestCount).toBe(2);
     expect(stream.hasLongContext).toBe(true);
     expect(windowed).toEqual({
-      dayTokens: 454_000,
-      weekTokens: 454_000,
-      monthTokens: 454_000,
-      totalTokens: 454_000,
+      dayTokens: 0,
+      weekTokens: 0,
+      monthTokens: 0,
+      totalTokens: 0,
       longContextDayTokens: 454_000,
       longContextWeekTokens: 454_000,
       longContextMonthTokens: 454_000,
@@ -505,7 +505,7 @@ describe("aggregateSessionUsage", () => {
     expect(stream.longContextRequestCount).toBe(1);
   });
 
-  test("splits windowed tokens correctly between total and long-context buckets", () => {
+  test("splits windowed tokens correctly between base and long-context buckets", () => {
     const { windowed } = getOnlyStream([
       makeUsageRow({
         sessionId: "s1",
@@ -539,10 +539,10 @@ describe("aggregateSessionUsage", () => {
     ]);
 
     expect(windowed).toEqual({
-      dayTokens: 303_000,
-      weekTokens: 511_000,
-      monthTokens: 595_000,
-      totalTokens: 820_000,
+      dayTokens: 92_000,
+      weekTokens: 92_000,
+      monthTokens: 176_000,
+      totalTokens: 176_000,
       longContextDayTokens: 211_000,
       longContextWeekTokens: 419_000,
       longContextMonthTokens: 419_000,
