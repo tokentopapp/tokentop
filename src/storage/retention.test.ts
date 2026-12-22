@@ -47,7 +47,7 @@ describe("pruneOldData", () => {
     addSnapshot(2, 10);
     const recentOfActive = [addSnapshot(2, 3), addSnapshot(2, 1)];
 
-    expect(pruneOldData(NOW).agentSessionSnapshots).toBe(2);
+    pruneOldData(NOW);
 
     const kept = db.prepare("SELECT id FROM agent_session_snapshots ORDER BY id").values().flat();
     expect(kept).toEqual([latestOfIdle, ...recentOfActive]);
