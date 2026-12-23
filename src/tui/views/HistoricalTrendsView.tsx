@@ -10,6 +10,7 @@ import {
 import { useDemoMode } from "../contexts/DemoModeContext.tsx";
 import { useStorageReady } from "../contexts/StorageContext.tsx";
 import { useColors } from "../contexts/ThemeContext.tsx";
+import { localDayStart } from "../utils/localDay.ts";
 
 // ============================================================================
 // Types
@@ -50,6 +51,9 @@ interface PeriodSummary {
 // ============================================================================
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Size of the queried buckets, which are grouped into local days. Every UTC offset is a multiple. */
+const QUERY_BUCKET_MS = 15 * 60 * 1000;
 
 const METRIC_LABELS: Record<MetricType, string> = {
   cost: "COST",
@@ -171,8 +175,8 @@ function getDaysBack(period: TimePeriod): number {
 
 function formatDateLabel(date: Date, period: TimePeriod, index: number): string {
   if (period === "7d") return date.toLocaleDateString("en-US", { weekday: "short" });
-  if (period === "30d") return index % 5 === 0 ? date.getUTCDate().toString() : "";
-  return index % 15 === 0 ? `${date.getUTCMonth() + 1}/${date.getUTCDate()}` : "";
+  if (period === "30d") return index % 5 === 0 ? date.getDate().toString() : "";
+  return index % 15 === 0 ? `${date.getMonth() + 1}/${date.getDate()}` : "";
 }
 
 function getDayName(date: Date): string {
@@ -223,22 +227,22 @@ function fetchTimeSeries(period: TimePeriod, offsetPeriods = 0): ChartPoint[] {
   const startMs = endMs - daysBack * MS_PER_DAY;
 
   try {
-    const timeSeries = queryUsageTimeSeries(startMs, endMs, MS_PER_DAY);
-    const byBucket = new Map<number, { costUsd: number; tokens: number; requests: number }>();
+    const timeSeries = queryUsageTimeSeries(startMs, endMs, QUERY_BUCKET_MS);
+    const byDay = new Map<number, { costUsd: number; tokens: number; requests: number }>();
     for (const point of timeSeries) {
-      byBucket.set(point.bucketStart, {
-        costUsd: point.costUsd,
-        tokens: point.tokens,
-        requests: point.requestCount,
-      });
+      const day = localDayStart(point.bucketStart);
+      const entry = byDay.get(day) ?? { costUsd: 0, tokens: 0, requests: 0 };
+      entry.costUsd += point.costUsd;
+      entry.tokens += point.tokens;
+      entry.requests += point.requestCount;
+      byDay.set(day, entry);
     }
 
     const points: ChartPoint[] = [];
     for (let i = daysBack - 1; i >= 0; i--) {
-      const dayTs = endMs - i * MS_PER_DAY;
-      const bucket = Math.floor(dayTs / MS_PER_DAY) * MS_PER_DAY;
-      const data = byBucket.get(bucket);
-      const d = new Date(bucket);
+      const day = localDayStart(endMs, i);
+      const data = byDay.get(day);
+      const d = new Date(day);
       points.push({
         label: formatDateLabel(d, period, i),
         dayName: getDayName(d),
@@ -261,7 +265,7 @@ function fetchProviderBreakdown(period: TimePeriod): ProviderContribution[] {
   const startMs = now - daysBack * MS_PER_DAY;
 
   try {
-    const rows = queryProviderDailyCosts(startMs, now, MS_PER_DAY);
+    const rows = queryProviderDailyCosts(startMs, now, QUERY_BUCKET_MS);
 
     const providerMap = new Map<
       string,
@@ -283,10 +287,8 @@ function fetchProviderBreakdown(period: TimePeriod): ProviderContribution[] {
       entry.cost += row.costUsd;
       entry.tokens += row.tokens;
       entry.requests += row.requestCount;
-      entry.dailyCosts.set(
-        row.bucketStart,
-        (entry.dailyCosts.get(row.bucketStart) ?? 0) + row.costUsd,
-      );
+      const day = localDayStart(row.bucketStart);
+      entry.dailyCosts.set(day, (entry.dailyCosts.get(day) ?? 0) + row.costUsd);
       providerMap.set(row.provider, entry);
     }
 
@@ -296,9 +298,7 @@ function fetchProviderBreakdown(period: TimePeriod): ProviderContribution[] {
       .map(([provider, d]) => {
         const dailyCosts: number[] = [];
         for (let i = daysBack - 1; i >= 0; i--) {
-          const dayTs = Date.now() - i * MS_PER_DAY;
-          const bucket = Math.floor(dayTs / MS_PER_DAY) * MS_PER_DAY;
-          dailyCosts.push(d.dailyCosts.get(bucket) ?? 0);
+          dailyCosts.push(d.dailyCosts.get(localDayStart(now, i)) ?? 0);
         }
         return {
           provider,
@@ -324,7 +324,7 @@ function fetchModelBreakdown(period: TimePeriod): ProviderContribution[] {
   const startMs = now - daysBack * MS_PER_DAY;
 
   try {
-    const rows = queryModelDailyCosts(startMs, now, MS_PER_DAY);
+    const rows = queryModelDailyCosts(startMs, now, QUERY_BUCKET_MS);
 
     const modelMap = new Map<
       string,
@@ -346,10 +346,8 @@ function fetchModelBreakdown(period: TimePeriod): ProviderContribution[] {
       entry.cost += row.costUsd;
       entry.tokens += row.tokens;
       entry.requests += row.requestCount;
-      entry.dailyCosts.set(
-        row.bucketStart,
-        (entry.dailyCosts.get(row.bucketStart) ?? 0) + row.costUsd,
-      );
+      const day = localDayStart(row.bucketStart);
+      entry.dailyCosts.set(day, (entry.dailyCosts.get(day) ?? 0) + row.costUsd);
       modelMap.set(row.model, entry);
     }
 
@@ -359,9 +357,7 @@ function fetchModelBreakdown(period: TimePeriod): ProviderContribution[] {
       .map(([model, d]) => {
         const dailyCosts: number[] = [];
         for (let i = daysBack - 1; i >= 0; i--) {
-          const dayTs = Date.now() - i * MS_PER_DAY;
-          const bucket = Math.floor(dayTs / MS_PER_DAY) * MS_PER_DAY;
-          dailyCosts.push(d.dailyCosts.get(bucket) ?? 0);
+          dailyCosts.push(d.dailyCosts.get(localDayStart(now, i)) ?? 0);
         }
         return {
           provider: model,
@@ -387,7 +383,7 @@ function fetchProjectBreakdown(period: TimePeriod): ProviderContribution[] {
   const startMs = now - daysBack * MS_PER_DAY;
 
   try {
-    const rows = queryProjectDailyCosts(startMs, now, MS_PER_DAY);
+    const rows = queryProjectDailyCosts(startMs, now, QUERY_BUCKET_MS);
 
     const projectMap = new Map<
       string,
@@ -410,10 +406,8 @@ function fetchProjectBreakdown(period: TimePeriod): ProviderContribution[] {
       entry.cost += row.costUsd;
       entry.tokens += row.tokens;
       entry.requests += row.requestCount;
-      entry.dailyCosts.set(
-        row.bucketStart,
-        (entry.dailyCosts.get(row.bucketStart) ?? 0) + row.costUsd,
-      );
+      const day = localDayStart(row.bucketStart);
+      entry.dailyCosts.set(day, (entry.dailyCosts.get(day) ?? 0) + row.costUsd);
       projectMap.set(displayName, entry);
     }
 
@@ -423,9 +417,7 @@ function fetchProjectBreakdown(period: TimePeriod): ProviderContribution[] {
       .map(([project, d]) => {
         const dailyCosts: number[] = [];
         for (let i = daysBack - 1; i >= 0; i--) {
-          const dayTs = Date.now() - i * MS_PER_DAY;
-          const bucket = Math.floor(dayTs / MS_PER_DAY) * MS_PER_DAY;
-          dailyCosts.push(d.dailyCosts.get(bucket) ?? 0);
+          dailyCosts.push(d.dailyCosts.get(localDayStart(now, i)) ?? 0);
         }
         return {
           provider: project,
