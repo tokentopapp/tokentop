@@ -48,7 +48,9 @@ mock.module("./repos/usageEvents.ts", () => ({
   },
 }));
 
-const { persistSessions, seedPreviousTotals } = await import("./persistence-service.ts");
+const { persistSessions, seedPreviousTotals, toStreamSnapshot } = await import(
+  "./persistence-service.ts"
+);
 
 beforeEach(() => {
   upsertCalls = [];
@@ -90,6 +92,33 @@ function makePersistData(overrides: {
     streams: [],
   };
 }
+
+describe("toStreamSnapshot", () => {
+  test("stores the tokens of long-context requests along with their cost", () => {
+    const snapshot = toStreamSnapshot({
+      providerId: "anthropic",
+      modelId: "claude-sonnet-4",
+      tokens: { input: 50_000, output: 1_000, cacheRead: 100_000 },
+      longContextTokens: { input: 10_000, output: 4_000, cacheRead: 300_000, cacheWrite: 5_000 },
+      requestCount: 3,
+      longContextRequestCount: 1,
+      costUsd: 1.2,
+      pricingSource: "models.dev",
+    });
+
+    expect(snapshot).toEqual({
+      provider: "anthropic",
+      model: "claude-sonnet-4",
+      inputTokens: 60_000,
+      outputTokens: 5_000,
+      cacheReadTokens: 400_000,
+      cacheWriteTokens: 5_000,
+      costUsd: 1.2,
+      requestCount: 3,
+      pricingSource: "models.dev",
+    });
+  });
+});
 
 describe("seedPreviousTotals", () => {
   test("skips persist for session whose fingerprint matches seeded DB snapshot", () => {

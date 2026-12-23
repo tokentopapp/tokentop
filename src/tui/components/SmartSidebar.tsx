@@ -1,5 +1,6 @@
 import { useTerminalDimensions } from "@opentui/react";
 import { useMemo } from "react";
+import { streamTokenTotals } from "../../agents/aggregator.ts";
 import type { AgentSessionAggregate, AgentSessionStream } from "../../agents/types.ts";
 import { useConfig } from "../contexts/ConfigContext.tsx";
 import { useColors } from "../contexts/ThemeContext.tsx";
@@ -442,12 +443,13 @@ function EfficiencySection({ sessions, mode }: EfficiencySectionProps) {
 
     sessions.forEach((s) => {
       s.streams.forEach((st: AgentSessionStream) => {
-        totalInput += st.tokens.input;
-        totalOutput += st.tokens.output;
-        totalCacheRead += st.tokens.cacheRead ?? 0;
+        const tokens = streamTokenTotals(st);
+        totalInput += tokens.input;
+        totalOutput += tokens.output;
+        totalCacheRead += tokens.cacheRead ?? 0;
         totalCost += st.costUsd ?? 0;
         totalRequests += st.requestCount;
-        if (st.tokens.cacheRead != null && st.tokens.cacheRead > 0) hasCacheData = true;
+        if (tokens.cacheRead != null && tokens.cacheRead > 0) hasCacheData = true;
       });
     });
 
@@ -647,7 +649,8 @@ export function SmartSidebar({
         const cost = st.costUsd ?? 0;
         const entry = stats[key]!;
         entry.cost += cost;
-        entry.tokens += st.tokens.input + st.tokens.output;
+        const tokens = streamTokenTotals(st);
+        entry.tokens += tokens.input + tokens.output;
 
         if (s.lastActivityAt >= fiveMinAgo) {
           const sessionDuration = Math.max(1, s.lastActivityAt - s.startedAt);

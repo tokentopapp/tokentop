@@ -13,6 +13,8 @@
  * deferred writes when the throttle expires.
  */
 
+import { streamTokenTotals } from "@/agents/aggregator.ts";
+import type { AgentSessionStream } from "@/agents/types.ts";
 import { isDatabaseInitialized } from "./db.ts";
 import {
   getLatestSnapshotsForAllSessions,
@@ -252,4 +254,23 @@ export function seedPreviousTotals(): void {
   } catch (err) {
     console.error("Failed to seed previous totals from DB:", err);
   }
+}
+
+/** Map a session stream to the row stored for it. */
+export function toStreamSnapshot(
+  stream: AgentSessionStream,
+): Omit<AgentSessionStreamSnapshotRow, "agentSessionSnapshotId"> {
+  // costUsd and requestCount cover the long-context requests, so the tokens have to as well.
+  const tokens = streamTokenTotals(stream);
+  return {
+    provider: stream.providerId,
+    model: stream.modelId,
+    inputTokens: tokens.input,
+    outputTokens: tokens.output,
+    cacheReadTokens: tokens.cacheRead ?? 0,
+    cacheWriteTokens: tokens.cacheWrite ?? 0,
+    costUsd: stream.costUsd ?? 0,
+    requestCount: stream.requestCount,
+    pricingSource: stream.pricingSource ?? null,
+  };
 }

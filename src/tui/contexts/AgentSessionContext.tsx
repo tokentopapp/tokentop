@@ -21,8 +21,7 @@ import type { AgentId, AgentInfo, AgentSessionAggregate } from "@/agents/types.t
 import { createPluginContext } from "@/plugins/plugin-context-factory.ts";
 import { pluginRegistry } from "@/plugins/registry.ts";
 import { createPluginLogger, createSandboxedHttpClient } from "@/plugins/sandbox.ts";
-import { persistSessions } from "@/storage/persistence-service.ts";
-import type { PricingSource } from "@/storage/types.ts";
+import { persistSessions, toStreamSnapshot } from "@/storage/persistence-service.ts";
 import { useDemoMode } from "./DemoModeContext.tsx";
 import { useLogs } from "./LogContext.tsx";
 import { usePlugins } from "./PluginContext.tsx";
@@ -269,17 +268,7 @@ export function AgentSessionProvider({ children, autoRefresh = false }: AgentSes
             totalCostUsd: session.totalCostUsd ?? 0,
             requestCount: session.requestCount,
           },
-          streams: session.streams.map((s) => ({
-            provider: s.providerId,
-            model: s.modelId,
-            inputTokens: s.tokens.input,
-            outputTokens: s.tokens.output,
-            cacheReadTokens: s.tokens.cacheRead ?? 0,
-            cacheWriteTokens: s.tokens.cacheWrite ?? 0,
-            costUsd: s.costUsd ?? 0,
-            requestCount: s.requestCount,
-            pricingSource: (s.pricingSource as PricingSource) ?? null,
-          })),
+          streams: session.streams.map(toStreamSnapshot),
         }));
         const persistedCount = persistSessions(persistData);
         debug(
