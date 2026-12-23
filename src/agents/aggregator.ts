@@ -171,7 +171,9 @@ export function aggregateSessionUsage(options: AggregateOptions): AgentSessionAg
     const contextSize = getContextSize(row.tokens);
     const bucketTokens = normalizeTokens(row.tokens);
 
-    if (contextSize > LONG_CONTEXT_THRESHOLD) {
+    const isLongContext = contextSize > LONG_CONTEXT_THRESHOLD;
+
+    if (isLongContext) {
       stream.longContextTokens = sumTokens(stream.longContextTokens ?? zeroTokens(), bucketTokens);
       stream.longContextRequestCount = (stream.longContextRequestCount ?? 0) + 1;
     } else {
@@ -180,32 +182,25 @@ export function aggregateSessionUsage(options: AggregateOptions): AgentSessionAg
 
     stream.requestCount += 1;
 
+    // As with stream.tokens, a long-context request only counts towards the longContext* fields.
     const msgTokens = totalTokenCount(row.tokens);
-    stream.windowed.totalTokens += msgTokens;
-    if (contextSize > LONG_CONTEXT_THRESHOLD) {
-      stream.windowed.longContextTotalTokens =
-        (stream.windowed.longContextTotalTokens ?? 0) + msgTokens;
-    }
-    if (row.timestamp >= startOfDay) {
-      stream.windowed.dayTokens += msgTokens;
-      if (contextSize > LONG_CONTEXT_THRESHOLD) {
-        stream.windowed.longContextDayTokens =
-          (stream.windowed.longContextDayTokens ?? 0) + msgTokens;
+    const { windowed } = stream;
+    if (isLongContext) {
+      windowed.longContextTotalTokens = (windowed.longContextTotalTokens ?? 0) + msgTokens;
+      if (row.timestamp >= startOfDay) {
+        windowed.longContextDayTokens = (windowed.longContextDayTokens ?? 0) + msgTokens;
       }
-    }
-    if (row.timestamp >= startOfWeek) {
-      stream.windowed.weekTokens += msgTokens;
-      if (contextSize > LONG_CONTEXT_THRESHOLD) {
-        stream.windowed.longContextWeekTokens =
-          (stream.windowed.longContextWeekTokens ?? 0) + msgTokens;
+      if (row.timestamp >= startOfWeek) {
+        windowed.longContextWeekTokens = (windowed.longContextWeekTokens ?? 0) + msgTokens;
       }
-    }
-    if (row.timestamp >= startOfMonth) {
-      stream.windowed.monthTokens += msgTokens;
-      if (contextSize > LONG_CONTEXT_THRESHOLD) {
-        stream.windowed.longContextMonthTokens =
-          (stream.windowed.longContextMonthTokens ?? 0) + msgTokens;
+      if (row.timestamp >= startOfMonth) {
+        windowed.longContextMonthTokens = (windowed.longContextMonthTokens ?? 0) + msgTokens;
       }
+    } else {
+      windowed.totalTokens += msgTokens;
+      if (row.timestamp >= startOfDay) windowed.dayTokens += msgTokens;
+      if (row.timestamp >= startOfWeek) windowed.weekTokens += msgTokens;
+      if (row.timestamp >= startOfMonth) windowed.monthTokens += msgTokens;
     }
     if ((row.metadata?.isEstimated as boolean) === true) {
       session.hasEstimated = true;
